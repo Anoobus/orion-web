@@ -276,3 +276,5 @@ orion.app.logs
 test-db-dump.zip
 test-db-dump/
 .DS_Store
+
+orion.web/.DS_Store
