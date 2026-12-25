@@ -6,9 +6,10 @@ using System.Data.Common;
 using System.Data.SqlClient;
 using System.Linq;
 using System.Threading.Tasks;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
-using Orion.Web.Clients;
 using Orion.Web.Common;
+using Orion.Web.DataAccess;
 using Orion.Web.Jobs;
 using Orion.Web.Reports.QuickJobTimeReport;
 using Orion.Web.Util.IoC;
@@ -17,7 +18,7 @@ namespace Orion.Web.Reports
 {
     public interface IQuickJobTimeReportQuery
     {
-        Task<ReportDTO<QuickJobTimeReportDTO>> RunAsync(QuickJobTimeReportCriteria criteria);
+        Task<ReportDTO<QuickJobTimeReportDTO>> RunAsync(QuickJobTimeReportCriteria criteria, bool canViewCosting);
     }
 
     public class QuickJobTimeReportQuery : IQuickJobTimeReportQuery, IAutoRegisterAsSingleton
@@ -25,27 +26,29 @@ namespace Orion.Web.Reports
         private readonly IConfiguration configuration;
         private readonly ISessionAdapter _sessionAdapter;
         private readonly IJobsRepository _jobsRepository;
-        private readonly ISitesRepository _sitesRepository;
-        private readonly IClientsRepository _clientsRepository;
+        private readonly IContextFactory contextFactory;
 
-        public QuickJobTimeReportQuery(IConfiguration configuration, ISessionAdapter sessionAdapter, IJobsRepository jobsRepository, ISitesRepository sitesRepository, IClientsRepository clientsRepository)
+        public QuickJobTimeReportQuery(IConfiguration configuration, ISessionAdapter sessionAdapter, IJobsRepository jobsRepository, IContextFactory contextFactory)
         {
             this.configuration = configuration;
             _sessionAdapter = sessionAdapter;
             _jobsRepository = jobsRepository;
-            _sitesRepository = sitesRepository;
-            _clientsRepository = clientsRepository;
+            this.contextFactory = contextFactory;
         }
 
-        public async Task<ReportDTO<QuickJobTimeReportDTO>> RunAsync(QuickJobTimeReportCriteria criteria)
+        public async Task<ReportDTO<QuickJobTimeReportDTO>> RunAsync(QuickJobTimeReportCriteria criteria, bool canViewCosting)
         {
-            DateTime start = criteria.PeriodSettings.Start;
-            DateTime end = criteria.PeriodSettings.End;
+            DateTime start = criteria.PeriodSettings.Start.Date;
+            DateTime end = criteria.PeriodSettings.End.Date;
+            var firstWeek = WeekDTO.CreateWithWeekContaining(start);
+            var lastWeek = WeekDTO.CreateWithWeekContaining(end);
             int jobId = int.Parse(criteria.SelectedJobId);
+            var job = await _jobsRepository.GetForJobId(jobId);
+            if (job == null)
+                return null;
 
-            int? limitToEmployeeId = await _sessionAdapter.EmployeeIdAsync();
-            if (criteria.ShowAllEmployeesForJob)
-                limitToEmployeeId = null;
+            var showAll = canViewCosting && criteria.ShowAllEmployeesForJob;
+            int? limitToEmployeeId = showAll ? null : await _sessionAdapter.EmployeeIdAsync();
 
             using (var conn = new SqlConnection(configuration.GetConnectionString("SiteConnection")))
             using (var cmd = conn.CreateCommand())
@@ -59,6 +62,7 @@ Select " +
  $"	min(Convert(varchar(10),Isnull(te.Date,@WeekStart), 101)) as  {nameof(QuickJobTimeReportDTO.PeriodStart)}, "
 + $"	max(Convert(varchar(10),isnull( te.Date,@WeekEnd),101)) as {nameof(QuickJobTimeReportDTO.PeriodEnd)},    "
 + $"	COALESCE(e.Last,'') + ', ' + COALESCE(e.First,'')  as  {nameof(QuickJobEmployees.EmployeeName)}, "
++ $"	te.EmployeeId as {nameof(QuickJobEmployees.EmployeeId)}, ISNULL(e.IsExempt, 0) as {nameof(QuickJobEmployees.IsExempt)}, YEAR(te.Date) as WorkYear, "
 + $"	j.JobCode  as  {nameof(QuickJobTimeReportDTO.JobCode)}, "
 + $"	j.JobName as  {nameof(QuickJobTimeReportDTO.JobName)},"
 + $"	c.ClientName as  {nameof(QuickJobTimeReportDTO.ClientName)}, "
@@ -88,9 +92,9 @@ from
 where 
 	(@JobId is null Or te.JobId = @JobId) and
 	te.Date >= @WeekStart and te.Date <= @WeekEnd and
-    ISNULL(e.[UserName],'') != 'admin@company.com' "
-+ (limitToEmployeeId.HasValue ? $" and te.EmployeeId = {limitToEmployeeId.Value}" : string.Empty)
-+ @"  group by tc.Name,s.SiteName, 
+    ISNULL(e.[UserName],'') != 'admin@company.com' and
+    (@LimitToEmployeeId is null OR @LimitToEmployeeId = te.EmployeeId)
+  group by tc.Name,s.SiteName, te.EmployeeId, e.IsExempt, YEAR(te.Date),
 j.JobCode, 
 COALESCE(e.Last,'') + ', ' + COALESCE(e.First,'') , 
 j.JobName, c.ClientName , 
@@ -172,11 +176,11 @@ AND (@JobId is null Or j.JobId = @JobId)
 HAVING SUM(ISNULL(e.Amount,0)) > 0 ";
 
                 cmd.Parameters.Add(new SqlParameter("JobId", jobId));
-                cmd.Parameters.Add(new SqlParameter("LimitToEmployeeId", limitToEmployeeId.HasValue ? limitToEmployeeId : DBNull.Value));
-                cmd.Parameters.Add(new SqlParameter("WeekIdStartInclusive", WeekDTO.CreateWithWeekContaining(start).WeekId.Value));
-                cmd.Parameters.Add(new SqlParameter("WeekIdEndInclusive", WeekDTO.CreateWithWeekContaining(end).WeekId.Value));
+                cmd.Parameters.Add(new SqlParameter("LimitToEmployeeId", SqlDbType.Int) { Value = (object)limitToEmployeeId ?? DBNull.Value });
+                cmd.Parameters.Add(new SqlParameter("WeekIdStartInclusive", firstWeek.WeekId.Value));
+                cmd.Parameters.Add(new SqlParameter("WeekIdEndInclusive", lastWeek.WeekId.Value));
                 cmd.Parameters.Add(new SqlParameter("WeekStart", start));
-                cmd.Parameters.Add(new SqlParameter("WeekEnd", end));
+                cmd.Parameters.Add(new SqlParameter("WeekEnd", SqlDbType.DateTime2) { Value = end.AddTicks(TimeSpan.TicksPerDay - 1) });
 
                 var rdr = cmd.ExecuteReader();
 
@@ -185,39 +189,71 @@ HAVING SUM(ISNULL(e.Amount,0)) > 0 ";
                 {
                     PeriodEnd = end,
                     PeriodStart = start,
+                    ExpensePeriodStart = firstWeek.WeekStart,
+                    ExpensePeriodEnd = lastWeek.WeekEnd,
+                    JobCode = job.CoreInfo.JobCode,
+                    JobName = job.CoreInfo.JobName,
+                    SiteName = job.Site?.SiteName,
+                    ClientName = job.Client?.ClientName,
                     Expenses = new Dictionary<string, decimal>()
                 };
 
-                var employeeRows = new List<QuickJobEmployees>();
-
-                var job = (await _jobsRepository.GetAsync()).SingleOrDefault(x => x.JobId == jobId);
-                rpt.JobCode = job.JobCode;
-                rpt.JobName = job.JobName;
-                rpt.SiteName = (await _sitesRepository.GetAll()).SingleOrDefault(x => x.SiteID == job.SiteId)?.SiteName;
-                rpt.ClientName = (await _clientsRepository.GetClient(job.ClientId))?.ClientName;
+                var employeeRows = new List<(int WorkYear, QuickJobEmployees Employee)>();
+                var workYearOrdinal = rdr.GetOrdinal("WorkYear");
 
                 while (await rdr.ReadAsync())
                 {
                     if (rdr.HasRows)
                     {
-                        employeeRows.Add(new QuickJobEmployees()
+                        employeeRows.Add((rdr.GetInt32(workYearOrdinal), new QuickJobEmployees()
                         {
+                            EmployeeId = rdr.GetInt32(map[nameof(QuickJobEmployees.EmployeeId)]),
+                            IsExempt = rdr.GetBoolean(map[nameof(QuickJobEmployees.IsExempt)]),
                             Combined = rdr.GetDecimal(map[nameof(QuickJobEmployees.Combined)]),
                             Regular = rdr.GetDecimal(map[nameof(QuickJobEmployees.Regular)]),
                             Overtime = rdr.GetDecimal(map[nameof(QuickJobEmployees.Overtime)]),
                             EmployeeName = rdr.GetSqlString(map[nameof(QuickJobEmployees.EmployeeName)]).Value,
                             TaskCategory = rdr.GetSqlString(map[nameof(QuickJobEmployees.TaskCategory)]).Value,
                             TaskName = rdr.GetSqlString(map[nameof(QuickJobEmployees.TaskName)]).Value,
-                        });
+                        }));
                     }
                 }
 
-                rpt.Employees = employeeRows.Where(x => x.Combined > 0).ToList();
+                var hourGroups = employeeRows.GroupBy(x => new
+                {
+                    x.Employee.EmployeeId,
+                    x.Employee.IsExempt,
+                    x.Employee.EmployeeName,
+                    x.Employee.TaskCategory,
+                    x.Employee.TaskName
+                }).Where(group => group.Sum(x => x.Employee.Combined) > 0).ToArray();
+                rpt.Employees = hourGroups.Select(group => new QuickJobEmployees
+                {
+                    EmployeeId = group.Key.EmployeeId,
+                    IsExempt = group.Key.IsExempt,
+                    EmployeeName = group.Key.EmployeeName,
+                    TaskCategory = group.Key.TaskCategory,
+                    TaskName = group.Key.TaskName,
+                    Regular = group.Sum(x => x.Employee.Regular),
+                    Overtime = group.Sum(x => x.Employee.Overtime),
+                    Combined = group.Sum(x => x.Employee.Combined)
+                }).ToArray();
 
                 await rdr.NextResultAsync();
                 while (await rdr.ReadAsync())
                 {
                     rpt.Expenses.Add(rdr.GetString(0), rdr.GetDecimal(1));
+                }
+
+                if (canViewCosting)
+                {
+                    using var db = contextFactory.CreateDb();
+                    var scheduleIds = job.CoreInfo.RateChanges.Select(x => x.HourlyRateScheduleId)
+                        .Append(job.CoreInfo.HourlyRateScheduleId.GetValueOrDefault()).Where(x => x > 0).Distinct().ToArray();
+                    var rates = await db.EmployeeHourlyRates.AsNoTracking()
+                        .Where(x => scheduleIds.Contains(x.HourlyRateScheduleId))
+                        .ToDictionaryAsync(x => (x.HourlyRateScheduleId, x.EmployeeId), x => x.Rate);
+                    rpt.Costing = QuickJobLaborCost.Calculate(job.CoreInfo, rpt, hourGroups.SelectMany(x => x), rates);
                 }
 
                 return new ReportDTO<QuickJobTimeReportDTO>()
@@ -229,7 +265,7 @@ HAVING SUM(ISNULL(e.Amount,0)) > 0 ";
                 {
                     { "Generated", $"{DateTimeWithZone.EasternStandardTime.ToShortDateString()} at {DateTimeWithZone.EasternStandardTime.ToShortTimeString()}" },
                     { "Company", $"Orion Engineering Co., Inc." },
-                    { "Showing Time From", criteria.ShowAllEmployeesForJob ? "All Employees" : "Self" },
+                    { "Showing Time From", showAll ? "All Employees" : "Self" },
                 }
                 };
             }

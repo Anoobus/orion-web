@@ -1,0 +1,97 @@
+@using System.Collections.Generic
+@using System.Linq
+@using Microsoft.AspNetCore.Mvc.Rendering
+@using Orion.Web.Jobs
+@model Orion.Web.Jobs.CoreJobDto
+
+@{
+    var options = (IEnumerable<SelectListItem>)ViewData["HourlyRateOptions"];
+    var requireSchedule = (bool)ViewData["RequireSchedule"];
+    var settings = ViewData["RateSettings"] as JobRateSettings;
+    var advanced = settings != null && Model.UseAdvancedRates;
+}
+<div class="job-rate-mode">
+    @if (!options.Any())
+    {
+        <p class="job-rate-setup">Fill in and save a schedule from <a asp-controller="HourlyRates" asp-action="Index">Hourly Rates</a> to enable job costing.</p>
+    }
+    <fieldset id="job-single-rate" class="job-rate-fields" disabled="@advanced" hidden="@advanced">
+        <div class="row">
+            <label asp-for="HourlyRateScheduleId">Hourly rates</label>
+            <select asp-for="HourlyRateScheduleId" asp-items="options" required="@requireSchedule">
+                <option value="">Select rate</option>
+            </select>
+            @if (settings?.WasAdvanced == true)
+            {
+                <p>Saving a single schedule replaces the schedules set for individual years.</p>
+            }
+            <span asp-validation-for="HourlyRateScheduleId" class="text-danger"></span>
+        </div>
+    </fieldset>
+    @if (settings != null)
+    {
+        <p class="job-rate-toggle">
+            <label>
+                <input asp-for="UseAdvancedRates" id="job-advanced-rates" aria-controls="job-single-rate job-yearly-rates" />
+                <span>Use advanced settings</span>
+            </label>
+        </p>
+    }
+</div>
+@if (settings != null)
+{
+    <fieldset id="job-yearly-rates" class="job-rate-fields" disabled="@(!advanced)" hidden="@(!advanced)">
+        <legend>Hourly rates by work year</legend>
+        <span asp-validation-for="RateChanges" class="text-danger"></span>
+        <p id="job-yearly-rate-error" class="text-danger" role="alert" hidden></p>
+        @for (var i = 0; i < settings.Years.Length; i++)
+        {
+            var year = settings.Years[i];
+            <div class="job-year-rate">
+                <input type="hidden" name="Job.RateChanges[@i].EffectiveYear" value="@year.Year" />
+                <label id="job-yearly-rate-label-@i" for="job-yearly-rate-@i">@year.Year</label>
+                <div>
+                    <select id="job-yearly-rate-@i" name="Job.RateChanges[@i].HourlyRateScheduleId" class="browser-default"
+                            data-yearly-rate data-inherited-id="@(year.IsCarriedForward ? year.ScheduleId : null)" required>
+                        <option value="">Select a schedule</option>
+                        @foreach (var option in options)
+                        {
+                            <option value="@option.Value" selected="@(option.Value == year.ScheduleId?.ToString())">@option.Text</option>
+                        }
+                    </select>
+                    @if (year.IsCarriedForward && year.ScheduleId.HasValue)
+                    {
+                        <small data-carried-rate>Carried forward</small>
+                    }
+                </div>
+            </div>
+        }
+        <div class="job-year-rate">
+            <label id="job-forward-rate-label" for="job-forward-rate">@(settings.ForwardYear)+</label>
+            <select id="job-forward-rate" class="browser-default" disabled>
+                <option value="">Select the latest year’s schedule</option>
+                @foreach (var option in options)
+                {
+                    <option value="@option.Value" selected="@(option.Value == settings.ForwardScheduleId?.ToString())">@option.Text</option>
+                }
+            </select>
+        </div>
+    </fieldset>
+}
+<div class="job-rate-adjustments">
+    <div class="row">
+        <label asp-for="LaborMultiplier"></label>
+        <input asp-for="LaborMultiplier" type="number" step="0.0001" min="0.0001" />
+        <span asp-validation-for="LaborMultiplier" class="text-danger"></span>
+    </div>
+    <div class="row">
+        <label asp-for="ContingencyPercent"></label>
+        <input asp-for="ContingencyPercent" type="number" step="0.0001" min="0" max="100" />
+        <span asp-validation-for="ContingencyPercent" class="text-danger"></span>
+    </div>
+</div>
+<div class="row">
+    <label asp-for="TotalBudget"></label>
+    <input asp-for="TotalBudget" type="number" step="0.01" min="0" />
+    <span asp-validation-for="TotalBudget" class="text-danger"></span>
+</div>

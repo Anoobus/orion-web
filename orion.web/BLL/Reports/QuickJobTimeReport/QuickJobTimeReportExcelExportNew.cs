@@ -13,73 +13,124 @@ namespace Orion.Web.Reports
 
         public MemoryStream AsXls(ReportDTO<QuickJobTimeReportDTO> rpt)
         {
-            var workbook = new XLWorkbook("docs/QuickJobTimeReportNew.xlsx", new LoadOptions() { });
+            using var workbook = new XLWorkbook("docs/QuickJobTimeReportNew.xlsx", new LoadOptions() { });
             var excelSheet = workbook.Worksheet(1);
             SetHeaderValues(rpt, excelSheet);
-            WriteEmployeeRows(rpt, excelSheet);
-            WriteExpenseRows(rpt, excelSheet);
-            WriteReportMetadata(rpt, excelSheet);
+            var extraHeaderRows = WriteCostingHeader(rpt.Data, excelSheet);
+            WriteEmployeeRows(rpt, excelSheet, EMPLOYEEROWSTART + extraHeaderRows);
+            var nextRow = WriteExpenseRows(rpt.Data, excelSheet, 8 + extraHeaderRows + rpt.Data.Employees.Count());
+            WriteReportMetadata(rpt, excelSheet, nextRow + 1);
             var ms2 = new MemoryStream();
             workbook.SaveAs(ms2);
             ms2.Position = 0;
             return ms2;
         }
 
-        private void WriteExpenseRows(ReportDTO<QuickJobTimeReportDTO> report, IXLWorksheet excelSheet)
+        private const string TimeAndExpense = "Time And Expense Expenditures";
+        private const string CurrencyFormat = "$#,##0.00";
+
+        private static int WriteExpenseRows(QuickJobTimeReportDTO report, IXLWorksheet sheet, int row)
         {
-            var rowStart = 8 + report.Data.Employees.Count();
-            var originalRowStart = rowStart;
-
-            if (report.Data.Expenses.Any())
-                excelSheet.Row(rowStart).InsertRowsBelow(report.Data.Expenses.Count);
-
-            foreach (var exp in report.Data.Expenses)
+            var costing = report.Costing;
+            var rows = report.Expenses.Select(x => (Label: x.Key, Amount: (decimal?)x.Value)).ToList();
+            if (costing != null)
             {
-                excelSheet.Range(rowStart, 1, rowStart, 3).Merge()
-                   .AssignValue(exp.Key)
-                   .SetAlignHorizontal(XLAlignmentHorizontalValues.Left)
-                   .AddLeftBorder(XLBorderStyleValues.Thin)
-                   .AddRightBorder(XLBorderStyleValues.Thin)
-                   .SetFontStyle(f => f.Bold = false)
-                   .AddTopBorder(rowStart == originalRowStart ? XLBorderStyleValues.Medium : XLBorderStyleValues.Thin)
-                   .AddBottomBorder(XLBorderStyleValues.Thin);
+                var expenseIndex = rows.FindIndex(x => x.Label == TimeAndExpense);
+                if (expenseIndex < 0)
+                {
+                    rows.Insert(0, (TimeAndExpense, 0m));
+                    expenseIndex = 0;
+                }
 
-                excelSheet.Range(rowStart, 4, rowStart, 5).Merge()
-                    .AssignValue(exp.Value, dataFormatOverride: (XLDataType.Number, "$#,###,##0.00"))
-                    .SetAlignHorizontal(XLAlignmentHorizontalValues.Center)
-                    .AddLeftBorder(XLBorderStyleValues.Thin)
-                    .AddRightBorder(XLBorderStyleValues.Thin)
-                    .SetFontStyle(f => f.Bold = false)
-                    .AddTopBorder(rowStart == originalRowStart ? XLBorderStyleValues.Medium : XLBorderStyleValues.Thin)
-                    .AddBottomBorder(XLBorderStyleValues.Thin);
-
-                rowStart++;
+                rows.Insert(expenseIndex + 1, ("Labor", costing.Labor));
             }
 
-            if (report.Data.Expenses.Any())
+            if (rows.Count == 0)
+                return row + 1;
+
+            sheet.Row(row).InsertRowsBelow(rows.Count + (costing?.Issue == null ? 0 : 1));
+            foreach (var item in rows)
             {
-                string[] columns = new string[] { "turningArrayInto1Based", "A", "B", "C", "D", "E", "F", "G", "H", "I" };
-
-                excelSheet.Range(rowStart, 1, rowStart, 3).Merge()
-                    .AddTopBorder(XLBorderStyleValues.Thin)
-                    .AddLeftBorder(XLBorderStyleValues.Thin, XLColor.Gray)
-                    .AddRightBorder(XLBorderStyleValues.Thin)
-                    .AddBottomBorder(XLBorderStyleValues.Thin, XLColor.Gray)
-                    .AssignValue("TOTAL")
-                    .SetAlignHorizontal(XLAlignmentHorizontalValues.Right)
-                    .SetFontStyle(x => x.Bold = true);
-
-                var labelTotal = excelSheet.Range(rowStart, 4, rowStart, 5).Merge()
-                    .AddRightBorder(XLBorderStyleValues.Thin)
-                    .SetAlignHorizontal(XLAlignmentHorizontalValues.Center)
-                    .AddBottomBorder(XLBorderStyleValues.Thin)
-                    .AddLeftBorder(XLBorderStyleValues.Thin)
-                    .AddTopBorder(XLBorderStyleValues.Thin)
-                    .AddRightBorder(XLBorderStyleValues.Thin);
-                labelTotal.SetFontStyle(x => x.Bold = true);
-                labelTotal.FormulaA1 = $"SUM({columns[4]}{originalRowStart}:{columns[4]}{rowStart - 1})";
-                labelTotal.LastCell().CellRight().AddLeftBorder(XLBorderStyleValues.Thin);
+                WriteCostRow(sheet, row, item.Label, item.Amount, bold: false);
+                row++;
             }
+
+            var total = costing == null ? report.Expenses.Values.Sum() : costing.GrandTotal;
+            WriteCostRow(sheet, row, costing == null ? "TOTAL" : "Grand Total", total, bold: true);
+            row++;
+
+            if (costing?.Issue != null)
+            {
+                var note = sheet.Range(row, 1, row, 8).Merge();
+                note.FirstCell().Value = costing.Issue;
+                note.Style.Alignment.WrapText = true;
+                sheet.Row(row).Height = Math.Min(390, 16 * Math.Ceiling(costing.Issue.Length / 80d));
+                row++;
+            }
+
+            return row;
+        }
+
+        private static void WriteCostRow(IXLWorksheet sheet, int row, string label, decimal? amount, bool bold)
+        {
+            var labelCell = sheet.Range(row, 1, row, 3).Merge();
+            labelCell.FirstCell().Value = label;
+            labelCell.Style.Font.Bold = bold;
+            labelCell.Style.Border.OutsideBorder = XLBorderStyleValues.Thin;
+
+            var valueCell = sheet.Range(row, 4, row, 5).Merge();
+            valueCell.Style.Alignment.Horizontal = XLAlignmentHorizontalValues.Center;
+            valueCell.Style.Border.OutsideBorder = XLBorderStyleValues.Thin;
+            valueCell.Style.Font.Bold = bold;
+            if (amount.HasValue)
+            {
+                valueCell.FirstCell().Value = amount.Value;
+                valueCell.Style.NumberFormat.Format = CurrencyFormat;
+            }
+            else
+            {
+                valueCell.FirstCell().Value = "Incomplete";
+            }
+        }
+
+        private static int WriteCostingHeader(QuickJobTimeReportDTO report, IXLWorksheet sheet)
+        {
+            var row = 5;
+            if (report.ExpensePeriodStart != default &&
+                (report.ExpensePeriodStart != report.PeriodStart || report.ExpensePeriodEnd != report.PeriodEnd))
+            {
+                sheet.Row(row).InsertRowsAbove(1);
+                sheet.Cell(row, 1).Value = "Expense weeks";
+                sheet.Range(row, 3, row, 8).Merge().FirstCell().Value =
+                    $"{report.ExpensePeriodStart:d} thru {report.ExpensePeriodEnd:d}";
+                row++;
+            }
+
+            if (report.Costing != null)
+            {
+                sheet.Row(row).InsertRowsAbove(1);
+                sheet.Cell(row, 1).Value = "Total Budget";
+                sheet.Cell(row, 3).Value = "Contingency";
+                sheet.Cell(row, 5).Value = "Multiplier";
+                if (report.Costing.TotalBudget.HasValue)
+                {
+                    sheet.Cell(row, 2).Value = report.Costing.TotalBudget.Value;
+                    sheet.Cell(row, 2).Style.NumberFormat.Format = CurrencyFormat;
+                }
+
+                if (report.Costing.ContingencyPercent.HasValue)
+                {
+                    sheet.Cell(row, 4).Value = report.Costing.ContingencyPercent.Value / 100m;
+                    sheet.Cell(row, 4).Style.NumberFormat.Format = "0.00##%";
+                }
+
+                if (report.Costing.Multiplier.HasValue)
+                    sheet.Cell(row, 6).Value = report.Costing.Multiplier.Value;
+
+                row++;
+            }
+
+            return row - 5;
         }
 
         private static void SetHeaderValues(ReportDTO<QuickJobTimeReportDTO> rpt, IXLWorksheet excelSheet)
@@ -93,10 +144,8 @@ namespace Orion.Web.Reports
             excelSheet.Cell(3, 5).Value = $"{rpt.Data.PeriodStart.ToShortDateString()} thru {rpt.Data.PeriodEnd.ToShortDateString()}";
         }
 
-        private static void WriteReportMetadata(ReportDTO<QuickJobTimeReportDTO> report, IXLWorksheet excelSheet)
+        private static void WriteReportMetadata(ReportDTO<QuickJobTimeReportDTO> report, IXLWorksheet excelSheet, int row)
         {
-            var row = 10 + report.Data.Employees.Count() + report.Data.Expenses.Count();
-
             foreach (var item in report.RunSettings)
             {
                 excelSheet.Range(row, 1, row, 3).Merge()
@@ -106,13 +155,13 @@ namespace Orion.Web.Reports
             }
         }
 
-        private static void WriteEmployeeRows(ReportDTO<QuickJobTimeReportDTO> report, IXLWorksheet excelSheet)
+        private static void WriteEmployeeRows(ReportDTO<QuickJobTimeReportDTO> report, IXLWorksheet excelSheet, int employeeRowStart)
         {
             var columns = new string[] { "A", "B", "C", "D", "E", "F", "G", "H", "I" };
-            var row = EMPLOYEEROWSTART;
+            var row = employeeRowStart;
             if (report.Data.Employees.Any())
             {
-                excelSheet.Row(7).InsertRowsAbove(report.Data.Employees.Count());
+                excelSheet.Row(employeeRowStart + 1).InsertRowsAbove(report.Data.Employees.Count());
             }
 
             foreach (var employeeRow in report.Data.Employees.OrderBy(x => x.TaskCategory).ThenBy(x => x.TaskName).ThenBy(x => x.EmployeeName))
@@ -135,12 +184,12 @@ namespace Orion.Web.Reports
 
             if (report.Data.Employees.Any())
             {
-                excelSheet.Cell(row, 6).SetFormulaA1($"SUM({columns[5]}{EMPLOYEEROWSTART}:{columns[5]}{row - 1})");
+                excelSheet.Cell(row, 6).SetFormulaA1($"SUM({columns[5]}{employeeRowStart}:{columns[5]}{row - 1})");
                 excelSheet.Cell(row, 6).Style.Border.LeftBorder = XLBorderStyleValues.Thin;
                 excelSheet.Cell(row, 6).Style.Border.BottomBorder = XLBorderStyleValues.Thin;
                 excelSheet.Cell(row, 6).Style.Font.Bold = true;
 
-                excelSheet.Cell(row, 7).SetFormulaA1($"SUM({columns[6]}{EMPLOYEEROWSTART}:{columns[6]}{row - 1})");
+                excelSheet.Cell(row, 7).SetFormulaA1($"SUM({columns[6]}{employeeRowStart}:{columns[6]}{row - 1})");
                 excelSheet.Cell(row, 7).Style.Border.BottomBorder = XLBorderStyleValues.Thin;
                 excelSheet.Cell(row, 7).Style.Font.Bold = true;
 

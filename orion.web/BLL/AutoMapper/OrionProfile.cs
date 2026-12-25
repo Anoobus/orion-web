@@ -23,6 +23,10 @@ namespace Orion.Web.BLL.AutoMapper
             CreateMap<ProjectManagerModel, ProjectManagerDTO>().ReverseMap();
             CreateMap<DataAccess.EF.Site, SiteDTO>().ReverseMap();
             CreateMap<CreateJobDto, DataAccess.EF.Job>()
+                .ForMember(x => x.UseAdvancedRates, opt => opt.Ignore())
+                .ForMember(x => x.HourlyRateSchedule, opt => opt.Ignore())
+                .ForMember(x => x.RateChanges, opt => opt.Ignore())
+                .ForMember(x => x.RateTimelineRevision, opt => opt.Ignore())
                 .ForMember(x => x.EmployeeId, opt => opt.MapFrom(x => x.ProjectManagerEmployeeId))
                 .ForMember(x => x.JobStatusId, opt => opt.MapFrom(x => (int)x.JobStatusId))
                 .ForMember(x => x.Client, opt => opt.Ignore())
@@ -32,12 +36,16 @@ namespace Orion.Web.BLL.AutoMapper
                 .ForMember(x => x.JobId, opt => opt.Ignore());
 
             CreateMap<UpdateJobDto, DataAccess.EF.Job>()
+                .ForMember(x => x.HourlyRateSchedule, opt => opt.Ignore())
+                .ForMember(x => x.RateChanges, opt => opt.Ignore())
+                .ForMember(x => x.RateTimelineRevision, opt => opt.Ignore())
                 .ForMember(x => x.EmployeeId, opt => opt.MapFrom(x => x.ProjectManagerEmployeeId))
                 .ForMember(x => x.JobStatusId, opt => opt.MapFrom(x => (int)x.JobStatusId))
                 .ForMember(x => x.Client, opt => opt.Ignore())
                 .ForMember(x => x.JobStatus, opt => opt.Ignore())
                 .ForMember(x => x.ProjectManager, opt => opt.Ignore())
                 .ForMember(x => x.Site, opt => opt.Ignore());
+            CreateMap<JobRateChange, JobRateChangeDto>();
             CreateMap<DataAccess.EF.Job, CoreJobDto>()
                 .ForMember(x => x.ProjectManagerEmployeeId, opt => opt.MapFrom(z => z.EmployeeId))
                 .ForMember(x => x.FullJobCodeWithName, opt => opt.Ignore());

@@ -2,7 +2,7 @@
 @using Orion.Web.Employees
 @model Orion.Web.Reports.QuickJobTimeReport.QuickJobTimeReportCriteria
 
-<form asp-action="JobDetailReport">
+<form asp-action="JobDetailReport" method="post">
 
     <div class="row">
         <div class="col s12">
@@ -15,10 +15,20 @@
     @Html.EditorFor(x => x.PeriodSettings, "~/UI/Views/Reports/ReportingPeriod.cshtml")
 
     <div class="row">
-        <div class="col s12">
-            <label asp-for="SelectedJobId">For Job(s)</label>
-            <select asp-for="SelectedJobId"
-                    asp-items="@(new SelectList(Model.AvailableJobs, "JobId", "FullJobCodeWithName"))"></select>
+        <div class="col s12" data-report-job-picker>
+            <div data-job-select>
+                <label asp-for="SelectedJobId">Job</label>
+                <select asp-for="SelectedJobId" class="browser-default" required
+                        asp-items="@(new SelectList(Model.AvailableJobs, "JobId", "FullJobCodeWithName"))">
+                    <option value="">Select a job</option>
+                </select>
+            </div>
+            <div class="input-field" data-job-search hidden>
+                <i class="material-icons prefix" aria-hidden="true">search</i>
+                <input type="text" id="quick-report-job-search" class="autocomplete" autocomplete="off"
+                       placeholder="Type a job code or name" />
+                <label for="quick-report-job-search" class="active">Job</label>
+            </div>
         </div>
     </div>
     @if (User.IsInRole(UserRoleName.Admin))

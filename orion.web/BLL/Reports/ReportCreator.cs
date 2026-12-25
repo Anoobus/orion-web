@@ -13,7 +13,7 @@ namespace Orion.Web.Reports
         Task<ReportDTO<PayPeriodReportDTO>> CreatePayPeriodReportAsync(PayPeriodReportCriteria settings);
         Task<ReportDTO<AllOpenJobSummaryReportDTO>> CreateAllOpenJobSummaryReportAsync();
         Task<ReportDTO<EmployeeTimeReportDTO>> CreateEmployeeTimeReportAsync(EmployeeTimeReportCriteria settings);
-        Task<ReportDTO<QuickJobTimeReportDTO>> CreateQuickJobTimeReportAsync(QuickJobTimeReportCriteria settings);
+        Task<ReportDTO<QuickJobTimeReportDTO>> CreateQuickJobTimeReportAsync(QuickJobTimeReportCriteria settings, bool canViewCosting);
         Task<ReportDTO<DetailedExpenseForJobReportDTO>> CreateDetailedExpenseReport(DetailedExpenseForJobReportCriteria criteria);
     }
 
@@ -53,9 +53,9 @@ namespace Orion.Web.Reports
             return await jobSummaryQuery.RunAsync(true, "All Open Job Summary Report");
         }
 
-        public async Task<ReportDTO<QuickJobTimeReportDTO>> CreateQuickJobTimeReportAsync(QuickJobTimeReportCriteria settings)
+        public async Task<ReportDTO<QuickJobTimeReportDTO>> CreateQuickJobTimeReportAsync(QuickJobTimeReportCriteria settings, bool canViewCosting)
         {
-            return await quickJobTimeReportQuery.RunAsync(settings);
+            return await quickJobTimeReportQuery.RunAsync(settings, canViewCosting);
         }
 
         public async Task<ReportDTO<DetailedExpenseForJobReportDTO>> CreateDetailedExpenseReport(DetailedExpenseForJobReportCriteria criteria)

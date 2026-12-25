@@ -67,13 +67,27 @@ namespace Orion.Web.Reports
         }
 
         [HttpPost]
+        [ValidateAntiForgeryToken]
         [Route("RunReport/" + ReportNames.JOBDETAILREPORT)]
         public async Task<ActionResult> JobDetailReport(ReportSelectionViewModel request)
         {
             try
             {
-                var criteria = request.QuickJobTimeReportCriteria.Criteria;
-                var rpt = await reportCreator.CreateQuickJobTimeReportAsync(criteria);
+                var criteria = request?.QuickJobTimeReportCriteria?.Criteria;
+                if (!ModelState.IsValid || criteria?.PeriodSettings == null ||
+                    criteria.PeriodSettings.Start < Orion.Web.Common.WeekDTO.WeekEpoch ||
+                    criteria.PeriodSettings.End < criteria.PeriodSettings.Start ||
+                    !int.TryParse(criteria.SelectedJobId, out var jobId) || jobId <= 0)
+                    return BadRequest("Select a job and valid report dates.");
+
+                var canViewCosting = User.IsInRole(UserRoleName.Admin);
+                if (criteria.ShowAllEmployeesForJob && !canViewCosting)
+                    return Forbid();
+
+                var rpt = await reportCreator.CreateQuickJobTimeReportAsync(criteria, canViewCosting);
+                if (rpt == null)
+                    return NotFound();
+
                 var (Steam, MimeType, Name) = reportWriter.GetFinishedResult(criteria, rpt);
                 return File(Steam, MimeType, Name);
             }

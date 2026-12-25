@@ -1,17 +1,25 @@
-﻿@model Orion.Web.Jobs.SiteDTO
+﻿@model Orion.Web.UI.Models.CreateSiteModel
 
 
 <nav id="bread-crumb-bar" class="red darken-3 z-depth-3">
     <div class="nav-wrapper ">
         <div class="col s12">
-            <a href="#!" class="breadcrumb">Home</a>
-            <a href="#!" class="breadcrumb"> Job List</a>
-            <a href="#!" class="breadcrumb"> Create Site</a>
+            <a asp-controller="Home" asp-action="Index" class="breadcrumb">Home</a>
+            @if (Model.EditJobId.HasValue)
+            {
+                <a asp-controller="Jobs" asp-action="Edit" asp-route-id="@Model.EditJobId" class="breadcrumb">Edit Job</a>
+            }
+            else
+            {
+                <a asp-action="ListSites" class="breadcrumb">Site List</a>
+            }
+            <span class="breadcrumb">Create Site</span>
         </div>
     </div>
 </nav>
 
-<form asp-action="Create">
+<form asp-action="Create" method="post">
+    <input asp-for="EditJobId" type="hidden" />
     <div class="row">
         <div class="container">
             <div class="row">
@@ -20,11 +28,19 @@
             <div class="row">
                 <div asp-validation-summary="ModelOnly" class="text-danger"></div>
                 <label asp-for="SiteName" class="control-label"></label>
-                <input asp-for="SiteName" class="form-control" />
+                <input asp-for="SiteName" class="form-control" required />
                 <span asp-validation-for="SiteName" class="text-danger"></span>
             </div>
             <div class="row">
-                <input type="submit" value="Create" class="btn " />
+                <button type="submit" class="btn">Create</button>
+                @if (Model.EditJobId.HasValue)
+                {
+                    <a asp-controller="Jobs" asp-action="Edit" asp-route-id="@Model.EditJobId" class="btn-flat">Back to Edit Job</a>
+                }
+                else
+                {
+                    <a asp-action="ListSites" class="btn-flat">Back to Site List</a>
+                }
             </div>
         </div>
     </div>

@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using AutoMapper;
@@ -41,6 +42,10 @@ namespace Orion.Web.Clients
 
         public async Task<ClientDTO> Save(ClientDTO client)
         {
+            if (string.IsNullOrWhiteSpace(client.ClientName))
+                throw new ArgumentException("A client name is required.");
+
+            client.ClientName = client.ClientName.Trim();
             using (var db = _contextFactory.CreateDb())
             {
                 var toUpdate = await db.Clients.SingleOrDefaultAsync(x => x.ClientId == client.ClientId);

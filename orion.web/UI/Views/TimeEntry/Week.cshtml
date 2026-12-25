@@ -105,18 +105,16 @@
             font-weight: bold;
         }
 
-        #time-entry tbody tr:hover {
-            border-style: none;
+        #time-entry thead tr,
+        #time-entry tfoot tr {
+            font-size: 12px;
         }
 
-        #time-entry thead tr,
-        #time-entry tfoot tr,
         #time-entry td.readonly-header-cell,
         #time-entry th.readonly-header-cell {
-            background: #37474f;
+            background: var(--table-header-bg);
             color: #FFF;
             font-size: 12px;
-            text-align: center;
         }
 
     th.week-header-cell.ot-cell,
@@ -216,22 +214,23 @@
             line-height: 11px;
         }
 
-    .job-task-ops-dropdown, .job-task-ops-dropdown.drop-down-content {
-        width: 175px;
+    .job-task-ops-dropdown {
         min-width: 175px;
     }
 
-        .job-task-ops-dropdown.drop-down-content li a {
-            padding: 2px;
-            margin: 0px;
-        }
-
-        .job-task-ops-dropdown li a.action-change-row, .job-task-ops-dropdown li a.action-remove-row {
+        .job-task-ops-dropdown > li > a {
+            display: flex;
+            align-items: center;
+            gap: .55rem;
             font-size: .75rem;
-            padding: 5px;
-            margin: 0px;
         }
 
+        .job-task-ops-dropdown > li > a > i {
+            flex: none;
+            width: 1rem;
+            margin: 0;
+            line-height: 1;
+        }
 
     a.option-btn.btn-floating.btn-small i {
         margin: 0px;

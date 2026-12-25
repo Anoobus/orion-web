@@ -46,6 +46,7 @@ namespace Orion.Web.Jobs
 
         public async Task<int> Create(SiteDTO site)
         {
+            site.SiteName = RequireName(site.SiteName, "site");
             using (var db = _contextFactory.CreateDb())
             {
                 var newSite = _mapper.Map<Site>(site);
@@ -84,12 +85,21 @@ namespace Orion.Web.Jobs
 
         public async Task Save(SiteDTO siteDTO)
         {
+            siteDTO.SiteName = RequireName(siteDTO.SiteName, "site");
             using (var db = _contextFactory.CreateDb())
             {
                 var temp = await db.Sites.Where(x => x.SiteID == siteDTO.SiteID).SingleAsync();
                 temp.SiteName = siteDTO.SiteName;
                 await db.SaveChangesAsync();
             }
+        }
+
+        private static string RequireName(string name, string kind)
+        {
+            if (string.IsNullOrWhiteSpace(name))
+                throw new ArgumentException($"A {kind} name is required.");
+
+            return name.Trim();
         }
     }
 }

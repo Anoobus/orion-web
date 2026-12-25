@@ -60,6 +60,8 @@ namespace Orion.Web.Api
             };
             try
             {
+                RequireUploadNames(jobs);
+
                 var allSites = await _sitesRepository.GetAll();
                 var sitesBySiteName = await BulkSaveSites(allSites, jobs, newSite => res.NewSites.TryAdd(newSite.SiteName, newSite.SiteID));
 
@@ -151,7 +153,7 @@ namespace Orion.Web.Api
             {
                 var matchedSite = await SaveForMatchingField(
                     allSites,
-                    matchCriteria: (site, field) => site.SiteName.Trim().Equals(field, StringComparison.InvariantCultureIgnoreCase),
+                    matchCriteria: (site, field) => NamesMatch(site.SiteName, field),
                     factory: async (field) =>
                                                                {
                                                                    var site = new SiteDTO()
@@ -164,7 +166,7 @@ namespace Orion.Web.Api
                                                                },
                     field: rec);
 
-                sitesBySiteName.TryAdd(matchedSite.SiteName.Trim(), matchedSite.SiteID);
+                sitesBySiteName.TryAdd((matchedSite.SiteName ?? string.Empty).Trim(), matchedSite.SiteID);
             }
 
             return sitesBySiteName;
@@ -178,7 +180,7 @@ namespace Orion.Web.Api
             {
                 var matchedClient = await SaveForMatchingField(
                     allClients,
-                    matchCriteria: (client, field) => client.ClientName.Trim().Equals(field, StringComparison.InvariantCultureIgnoreCase),
+                    matchCriteria: (client, field) => NamesMatch(client.ClientName, field),
                     factory: async (field) =>
                                                                  {
                                                                      var client = await _clientsRepository.Save(new ClientDTO()
@@ -190,10 +192,33 @@ namespace Orion.Web.Api
                                                                  },
                     field: rec);
 
-                clientsByClientName.TryAdd(matchedClient.ClientName.Trim(), matchedClient.ClientId);
+                clientsByClientName.TryAdd((matchedClient.ClientName ?? string.Empty).Trim(), matchedClient.ClientId);
             }
 
             return clientsByClientName;
+        }
+
+        private static void RequireUploadNames(IEnumerable<JobUploadModel> jobs)
+        {
+            if (jobs == null)
+                throw new ArgumentException("At least one job is required.");
+
+            foreach (var job in jobs)
+            {
+                if (string.IsNullOrWhiteSpace(job.SiteName))
+                    throw new ArgumentException("Each job must include a site name.");
+                if (string.IsNullOrWhiteSpace(job.ClientName))
+                    throw new ArgumentException("Each job must include a client name.");
+
+                job.SiteName = job.SiteName.Trim();
+                job.ClientName = job.ClientName.Trim();
+            }
+        }
+
+        private static bool NamesMatch(string existingName, string uploadedName)
+        {
+            return !string.IsNullOrWhiteSpace(existingName)
+                && existingName.Trim().Equals(uploadedName, StringComparison.InvariantCultureIgnoreCase);
         }
 
         private async Task<T> SaveForMatchingField<T, TJobRow>(

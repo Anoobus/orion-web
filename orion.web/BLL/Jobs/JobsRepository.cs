@@ -18,7 +18,7 @@ namespace Orion.Web.Jobs
         Task<IEnumerable<CoreJobDto>> GetAsync(int employeeId);
         Task<IEnumerable<CoreJobDto>> GetAsync();
         Task<CoreJobDto> Create(CreateJobDto job);
-        Task<CoreJobDto> Update(UpdateJobDto jobDto);
+        Task<CoreJobDto> Update(UpdateJobDto jobDto, bool updateCosting = false);
         Task<IEnumerable<JobStatusDTO>> GetUsageStatusAsync();
     }
 
@@ -87,6 +87,7 @@ namespace Orion.Web.Jobs
                          .Include(x => x.Site)
                          .Include(x => x.JobStatus)
                          .Include(x => x.ProjectManager)
+                         .Include(x => x.RateChanges)
                          .Where(x => x.JobId == jobId)
                          .Select(Job => MapToDTO(Job, _mapper)).ToListAsync()).FirstOrDefault();
             }
@@ -121,6 +122,12 @@ namespace Orion.Web.Jobs
             using (var db = _contextFactory.CreateDb())
             {
                 var efJob = _mapper.Map<Job>(job);
+                if (job.UseAdvancedRates)
+                {
+                    efJob.UseAdvancedRates = true;
+                    UpdateRateChanges(efJob, job.RateChanges);
+                }
+
                 db.Jobs.Add(efJob);
                 await db.SaveChangesAsync();
 
@@ -128,16 +135,29 @@ namespace Orion.Web.Jobs
             }
         }
 
-        public async Task<CoreJobDto> Update(UpdateJobDto job)
+        public async Task<CoreJobDto> Update(UpdateJobDto job, bool updateCosting = false)
         {
             using (var db = _contextFactory.CreateDb())
             {
-                var efJob = db.Jobs.Single(x => x.JobId == job.JobId);
+                var jobs = updateCosting ? db.Jobs.Include(x => x.RateChanges) : db.Jobs.AsQueryable();
+                var efJob = await jobs.SingleAsync(x => x.JobId == job.JobId);
                 efJob.ClientId = job.ClientId;
                 efJob.JobCode = job.JobCode;
                 efJob.JobName = job.JobName;
                 efJob.SiteId = job.SiteId;
                 efJob.TargetHours = job.TargetHours;
+                if (updateCosting)
+                {
+                    efJob.HourlyRateScheduleId = job.HourlyRateScheduleId;
+                    efJob.UseAdvancedRates = job.UseAdvancedRates;
+                    efJob.LaborMultiplier = job.LaborMultiplier;
+                    efJob.ContingencyPercent = job.ContingencyPercent;
+                    efJob.TotalBudget = job.TotalBudget;
+                    db.Entry(efJob).Property(x => x.RateTimelineRevision).OriginalValue = job.RateTimelineRevision;
+                    efJob.RateTimelineRevision++;
+                    UpdateRateChanges(efJob, job.RateChanges);
+                }
+
                 efJob.JobStatusId = (int)job.JobStatusId;
                 efJob.EmployeeId = job.ProjectManagerEmployeeId;
                 if (job.JobStatusId == Jobs.JobStatus.Archived)
@@ -148,6 +168,27 @@ namespace Orion.Web.Jobs
 
                 await db.SaveChangesAsync();
                 return (await GetForJobId(efJob.JobId)).CoreInfo;
+            }
+        }
+
+        private static void UpdateRateChanges(Job job, IEnumerable<JobRateChangeDto> requested)
+        {
+            var changes = requested.ToDictionary(x => x.EffectiveYear);
+            foreach (var existing in job.RateChanges.ToArray())
+            {
+                if (changes.Remove(existing.EffectiveYear, out var change))
+                    existing.HourlyRateScheduleId = change.HourlyRateScheduleId;
+                else
+                    job.RateChanges.Remove(existing);
+            }
+
+            foreach (var change in changes.Values)
+            {
+                job.RateChanges.Add(new JobRateChange
+                {
+                    EffectiveYear = change.EffectiveYear,
+                    HourlyRateScheduleId = change.HourlyRateScheduleId
+                });
             }
         }
     }

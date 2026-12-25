@@ -1,0 +1,401 @@
+@using System
+@using System.Globalization
+@using System.Linq
+@using Orion.Web.DataAccess.EF
+@model Orion.Web.UI.Controllers.HourlyRatesViewModel
+
+
+<div class="container hourly-rates-page">
+    <h4>Hourly Rates</h4>
+    @if (TempData["HourlyRateMessage"] is string message)
+    {
+        <p role="status">@message</p>
+    }
+
+    @{
+        var ratesBySchedule = Model.Columns.ToDictionary(x => x.Kind, x => x.Rates.ToDictionary(rate => rate.EmployeeId, rate => rate.Rate));
+    }
+
+    <div class="row">
+        <aside class="col s12 l3" aria-labelledby="hourly-rate-actions-heading">
+            <div class="card-panel grey lighten-3 z-depth-2 hourly-rate-panel">
+                <h6 id="hourly-rate-actions-heading">Rate actions</h6>
+                <form asp-action="SelectYear" method="post">
+                    <label id="rate-year-label" for="rate-year">Year</label>
+                    <select id="rate-year" name="year" class="hourly-rate-select" onchange="this.form.submit()">
+                        @foreach (var year in Model.Years)
+                        {
+                            <option value="@year" selected="@(year == Model.Year)">@year</option>
+                        }
+                    </select>
+                    <noscript><button type="submit" class="btn-small">Load Year</button></noscript>
+                </form>
+                @if (Model.SourceYears.Length > 0)
+                {
+                    <button type="button" class="btn waves-effect waves-light" id="open-copy-rates">Copy from another year</button>
+                }
+                @if (Model.HistoryYears.Length > 0)
+                {
+                    <button type="button" class="btn waves-effect waves-light" id="open-rate-history">Generate Rate History Report</button>
+                }
+            </div>
+        </aside>
+        <form asp-action="Save" method="post" id="hourly-rates-form" class="col s12 l9" data-preview-url="@Url.Action("Save", new { preview = true })">
+            <input type="hidden" name="Year" value="@Model.Year" />
+            @for (var i = 0; i < Model.Columns.Length; i++)
+            {
+                var schedule = Model.Columns[i];
+                <input type="hidden" name="Schedules[@i].Id" value="@schedule.HourlyRateScheduleId" />
+                <input type="hidden" name="Schedules[@i].Kind" value="@schedule.Kind" />
+                @if (schedule.RowVersion != null)
+                {
+                    <input type="hidden" name="Schedules[@i].RowVersion" value="@Convert.ToBase64String(schedule.RowVersion)" />
+                }
+            }
+
+            <div class="hourly-rate-scroll table-frame" tabindex="0" role="region" aria-label="Hourly rates for @Model.Year">
+                <table class="table striped highlight hourly-rate-grid">
+                    <colgroup>
+                        <col class="hourly-rate-employee-column" />
+                        <col span="@Model.Columns.Length" />
+                    </colgroup>
+                    <thead>
+                        <tr>
+                            <th scope="col">Employee</th>
+                            @foreach (var schedule in Model.Columns)
+                            {
+                                <th scope="col">
+                                    @HourlyRateSchedule.KindLabel(schedule.Kind)
+                                    <br />
+                                    <small>@Model.Year rate · compared with @(Model.Year - 1)</small>
+                                </th>
+                            }
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach (var employee in Model.Employees)
+                        {
+                            var name = $"{employee.Last}, {employee.First}";
+                            <tr>
+                                <th scope="row">@name</th>
+                                @for (var i = 0; i < Model.Columns.Length; i++)
+                                {
+                                    var schedule = Model.Columns[i];
+                                    var rate = ratesBySchedule[schedule.Kind].TryGetValue(employee.EmployeeId, out var value) ? (decimal?)value : null;
+                                    var previous = Model.PreviousRates.TryGetValue((schedule.Kind, employee.EmployeeId), out var priorRate)
+                                        ? (decimal?)priorRate
+                                        : null;
+                                    <td>
+                                        <div class="hourly-rate-cell">
+                                            <input type="number" min="0" max="99999999.9999" step="0.0001"
+                                                   name="Schedules[@i].Rates[@employee.EmployeeId]"
+                                                   value="@(rate?.ToString("0.00##", CultureInfo.InvariantCulture))"
+                                                   data-kind="@((int)schedule.Kind)" data-employee-id="@employee.EmployeeId"
+                                                   data-previous-rate="@(previous?.ToString("0.####", CultureInfo.InvariantCulture))"
+                                                   aria-label="@name, @schedule.Label" aria-describedby="trend-@i-@employee.EmployeeId" />
+                                            <small class="rate-trend" id="trend-@i-@employee.EmployeeId">
+                                                @(previous.HasValue ? $"{Model.Year - 1}: {previous.Value.ToString("$#,##0.00##", CultureInfo.InvariantCulture)}" : $"{Model.Year - 1}: no rate")
+                                                <span data-rate-change></span>
+                                            </small>
+                                        </div>
+                                    </td>
+                                }
+                            </tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+
+            @if (Model.CanSeed)
+            {
+                <p>
+                    <label>
+                        <input type="checkbox" name="Seed" value="true" />
+                        <span>Fill Missing Test Rates on Save</span>
+                    </label>
+                </p>
+            }
+            @{
+                var normalIndex = Array.FindIndex(Model.Columns, x => x.Kind == HourlyRateKind.Normal);
+                var somIndex = Array.FindIndex(Model.Columns, x => x.Kind == HourlyRateKind.SomIsid);
+                var normalRates = ratesBySchedule.TryGetValue(HourlyRateKind.Normal, out var normal) ? normal : new Dictionary<int, decimal>();
+                var somRates = ratesBySchedule.TryGetValue(HourlyRateKind.SomIsid, out var som) ? som : new Dictionary<int, decimal>();
+                var savedFormerEmployees = Model.DisabledEmployees
+                    .Where(employee => normalRates.ContainsKey(employee.EmployeeId) || somRates.ContainsKey(employee.EmployeeId))
+                    .ToArray();
+                var availableFormerEmployees = Model.DisabledEmployees
+                    .Where(employee => savedFormerEmployees.All(saved => saved.EmployeeId != employee.EmployeeId))
+                    .ToArray();
+            }
+            <details id="former-employee-section" open="@(savedFormerEmployees.Length > 0)">
+                <summary>Former employee rates</summary>
+                @if (Model.DisabledEmployees.Length == 0)
+                {
+                    <p>No disabled employees are available.</p>
+                }
+                else
+                {
+                    <div id="former-employee-saved" class="former-employee-saved"
+                         data-normal-index="@normalIndex" data-som-index="@somIndex">
+                        @foreach (var employee in savedFormerEmployees)
+                        {
+                            var name = $"{employee.Last}, {employee.First}";
+                            var normalRate = normalRates.TryGetValue(employee.EmployeeId, out var savedNormal) ? savedNormal.ToString("0.00##", CultureInfo.InvariantCulture) : "";
+                            var somRate = somRates.TryGetValue(employee.EmployeeId, out var savedSom) ? savedSom.ToString("0.00##", CultureInfo.InvariantCulture) : "";
+                            <div class="former-employee-row" data-employee-id="@employee.EmployeeId" data-employee-name="@name" data-saved="true">
+                                <div class="former-employee-name">@name</div>
+                                <div class="former-employee-rate">
+                                    <span>Normal</span>
+                                    <input type="number" min="0" max="99999999.9999" step="0.0001"
+                                           name="Schedules[@normalIndex].Rates[@employee.EmployeeId]"
+                                           value="@normalRate" data-former-rate
+                                           aria-label="@name, Normal" />
+                                </div>
+                                <div class="former-employee-rate">
+                                    <span>SOM ISID</span>
+                                    <input type="number" min="0" max="99999999.9999" step="0.0001"
+                                           name="Schedules[@somIndex].Rates[@employee.EmployeeId]"
+                                           value="@somRate" data-former-rate
+                                           aria-label="@name, SOM ISID" />
+                                </div>
+                                <button type="button" class="btn grey darken-2 former-employee-delete" aria-label="Delete @name">Delete</button>
+                            </div>
+                        }
+                    </div>
+                    <div id="former-employee-deleted" hidden></div>
+                    <div class="former-employee-row former-employee-new">
+                        <div class="former-employee-employee">
+                            <label id="historical-employee-label" for="historical-employee">Employee</label>
+                            <select id="historical-employee" class="hourly-rate-select">
+                                <option value="">Select an employee</option>
+                                @foreach (var employee in availableFormerEmployees)
+                                {
+                                    <option value="@employee.EmployeeId">@($"{employee.Last}, {employee.First}")</option>
+                                }
+                            </select>
+                        </div>
+                        <div class="former-employee-rate">
+                            <label for="historical-normal-rate">Normal</label>
+                            <input id="historical-normal-rate" type="number" min="0" max="99999999.9999" step="0.0001" />
+                        </div>
+                        <div class="former-employee-rate">
+                            <label for="historical-som-rate">SOM ISID</label>
+                            <input id="historical-som-rate" type="number" min="0" max="99999999.9999" step="0.0001" />
+                        </div>
+                        <button type="button" class="btn" id="add-former-employee">Add</button>
+                    </div>
+                    <p id="former-employee-error" role="alert" hidden></p>
+                }
+            </details>
+            <p id="rate-save-error" role="alert" hidden></p>
+            <div class="hourly-rate-actions">
+                <button type="submit" class="btn" id="save-hourly-rates">Save</button>
+                <a asp-action="Index" asp-route-year="@Model.Year" asp-route-skipCopy="true" class="btn-flat">Cancel</a>
+            </div>
+        </form>
+    </div>
+</div>
+
+<dialog class="rate-dialog" id="rate-confirmation" aria-labelledby="rate-confirm-title">
+    <form method="dialog">
+        <h5 id="rate-confirm-title">Confirm rate changes</h5>
+        <p id="rate-job-impact"></p>
+        <div class="hourly-rate-actions">
+            <button type="submit" value="cancel" class="btn-flat" autofocus>Cancel</button>
+            <button type="submit" value="save" class="btn">Confirm Save</button>
+        </div>
+    </form>
+</dialog>
+
+@if (Model.HistoryYears.Length > 0)
+{
+    <dialog class="rate-dialog" id="rate-history-dialog" aria-labelledby="rate-history-title">
+        <form asp-action="HistoryReport" method="post" id="rate-history-form">
+            <h5 id="rate-history-title">Rate history report</h5>
+            <p>Choose the years to include. The report lists each employee’s Normal and SOM ISID rates for that range.</p>
+            <div class="rate-history-years">
+                <div class="rate-history-year">
+                    <label id="rate-history-start-label" for="rate-history-start">Starting year</label>
+                    <select id="rate-history-start" name="startYear" class="hourly-rate-select">
+                        @foreach (var year in Model.HistoryYears)
+                        {
+                            <option value="@year" selected="@(year == Model.HistoryYears[0])">@year</option>
+                        }
+                    </select>
+                </div>
+                <div class="rate-history-year">
+                    <label id="rate-history-end-label" for="rate-history-end">Ending year</label>
+                    <select id="rate-history-end" name="endYear" class="hourly-rate-select">
+                        @foreach (var year in Model.HistoryYears)
+                        {
+                            <option value="@year" selected="@(year == Model.HistoryYears[^1])">@year</option>
+                        }
+                    </select>
+                </div>
+            </div>
+            <p id="rate-history-error" role="alert" hidden></p>
+            <div class="hourly-rate-actions">
+                <button type="button" class="btn-flat" id="cancel-rate-history">Cancel</button>
+                <button type="submit" class="btn" id="generate-rate-history">Generate Report</button>
+            </div>
+        </form>
+    </dialog>
+}
+
+@if (Model.SourceYears.Length > 0)
+{
+    <dialog class="rate-dialog" id="copy-rate-dialog" data-auto-open="@(Model.OfferCopy ? "true" : "false")" aria-labelledby="copy-rate-title">
+        <form asp-action="CopyPreview" method="post" id="copy-rate-form">
+            <h5 id="copy-rate-title">Copy rates into @Model.Year</h5>
+            <p>Copy rates for active employees, then review them before saving.</p>
+            <input type="hidden" name="year" value="@Model.Year" />
+            <label id="copy-source-year-label" for="copy-source-year">Source year</label>
+            <select id="copy-source-year" name="sourceYear" class="hourly-rate-select">
+                @foreach (var year in Model.SourceYears)
+                {
+                    <option value="@year">@year</option>
+                }
+            </select>
+            <label for="rate-adjustment">Rate adjustment (%)</label>
+            <input id="rate-adjustment" name="adjustment" type="number" min="-100" step="any" value="0"
+                   placeholder="e.g. 5" aria-describedby="rate-adjustment-help" required />
+            <p id="rate-adjustment-help">
+                Apply this percentage to the source year’s rates before copying them into @Model.Year.
+                Enter 5 for a 5% increase, −5 for a 5% decrease, or 0 to copy the same rates.
+            </p>
+            <p id="rate-copy-error" role="alert" hidden></p>
+            <div class="hourly-rate-actions">
+                <button type="button" class="btn-flat" id="skip-copy-rates">Cancel</button>
+                <button type="submit" class="btn" id="copy-rate-button">Copy Rates</button>
+            </div>
+        </form>
+    </dialog>
+}
+
+<style>
+    .container.hourly-rates-page { width: 95%; }
+    .hourly-rate-panel { margin-top: 0; }
+    .hourly-rate-panel .btn {
+        height: auto;
+        line-height: 1.25;
+        margin-top: .5rem;
+        padding: .55rem .75rem;
+        white-space: normal;
+    }
+    .hourly-rate-scroll { overflow-x: auto; margin-bottom: 1rem; }
+    .hourly-rate-grid { table-layout: fixed; min-width: 52rem; }
+    .hourly-rate-employee-column { width: 24%; }
+    .hourly-rate-grid tr > :first-child {
+        position: sticky;
+        left: 0;
+        z-index: 1;
+        background-color: inherit;
+        border-radius: 0;
+    }
+    .hourly-rate-grid tbody th, .hourly-rate-grid tbody td {
+        padding-top: 4px;
+        padding-bottom: 4px;
+    }
+    .hourly-rate-grid tbody th { font-weight: normal; overflow-wrap: anywhere; }
+    .hourly-rate-grid tbody tr td {
+        padding-inline-start: clamp(.75rem, 2vw, 2rem);
+        text-align: start;
+    }
+    .hourly-rate-cell {
+        display: grid;
+        grid-template-columns: 8rem minmax(0, 1fr);
+        align-items: center;
+        column-gap: .5rem;
+    }
+    .hourly-rate-grid td input[type="number"] {
+        appearance: textfield;
+        width: 100%;
+        box-sizing: border-box;
+        height: 1.55rem;
+        font-size: 12px;
+        font-variant-numeric: tabular-nums;
+        margin: 0;
+        text-align: center;
+    }
+    .hourly-rate-grid td input[type="number"]::-webkit-inner-spin-button,
+    .hourly-rate-grid td input[type="number"]::-webkit-outer-spin-button {
+        -webkit-appearance: none;
+        margin: 0;
+    }
+    .rate-trend { color: #555; overflow-wrap: anywhere; }
+    .rate-trend [data-rate-change] { font-weight: 600; }
+    .hourly-rate-actions { margin: 1rem 0; }
+    select.hourly-rate-select { display: block; }
+    .select-wrapper > select.hourly-rate-select { display: none; }
+    .rate-dialog { width: min(30rem, calc(100% - 2rem)); border: 0; border-radius: 4px; padding: 1.5rem; }
+    .rate-dialog::backdrop { background: rgba(0, 0, 0, .55); }
+    .rate-dialog h5 { margin-top: 0; }
+    .rate-dialog .hourly-rate-actions { display: flex; justify-content: flex-end; gap: .5rem; margin-bottom: 0; }
+    #copy-rate-dialog, #rate-history-dialog { overflow: visible; }
+    #rate-history-dialog { width: min(36rem, calc(100% - 2rem)); }
+    #copy-source-year { margin-bottom: 1rem; }
+    .rate-history-years {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 1rem;
+        margin: 1rem 0;
+    }
+    .rate-history-year label {
+        display: block;
+        position: static;
+        color: #455a64;
+        font-size: .9rem;
+        margin-bottom: .25rem;
+    }
+    .rate-history-year .select-wrapper input.select-dropdown { margin-bottom: 0; }
+    label[for="rate-adjustment"], #rate-adjustment-help { color: #455a64; }
+    #rate-adjustment-help { font-size: .875rem; margin: 0; }
+    .former-employee-saved { margin: 1rem 0 .75rem; }
+    .former-employee-row {
+        display: grid;
+        grid-template-columns: minmax(12rem, 1.5fr) minmax(8rem, 1fr) minmax(8rem, 1fr) 7rem;
+        gap: .75rem;
+        align-items: end;
+        margin-bottom: .75rem;
+    }
+    .former-employee-name {
+        display: flex;
+        align-items: center;
+        min-height: 2rem;
+    }
+    .former-employee-employee label,
+    .former-employee-rate span,
+    .former-employee-rate label {
+        display: block;
+        position: static;
+        color: #455a64;
+        font-size: .8rem;
+        line-height: 1.2;
+        margin: 0 0 .15rem;
+        text-align: left;
+    }
+    .former-employee-rate { display: block; margin: 0; }
+    .former-employee-rate input[type=number]:not(.browser-default),
+    .former-employee-employee .select-wrapper,
+    .former-employee-employee .select-wrapper input.select-dropdown {
+        width: 100%;
+        height: 2rem;
+        margin: 0;
+        box-sizing: border-box;
+    }
+    .former-employee-row > .btn {
+        width: 100%;
+        height: 2rem;
+        line-height: 2rem;
+        margin: 0;
+        padding: 0 .5rem;
+    }
+    #former-employee-error { margin-top: .5rem; }
+    @@media (max-width: 600px) {
+        .former-employee-row { grid-template-columns: 1fr; }
+    }
+</style>
+
+@section Scripts {
+    <script src="~/js/hourly-rates.js" asp-append-version="true"></script>
+}

@@ -1,16 +1,25 @@
-﻿@model Orion.Web.UI.Models.ClientModel
+﻿@model Orion.Web.UI.Models.CreateClientModel
+
+@{
+    var fromJob = Model.EditJobId.HasValue || Model.ReturnToCreateJob;
+    var backController = fromJob ? "Jobs" : "Clients";
+    var backAction = Model.EditJobId.HasValue ? "Edit" : Model.ReturnToCreateJob ? "Create" : "ListClients";
+    var backLabel = Model.EditJobId.HasValue ? "Edit Job" : Model.ReturnToCreateJob ? "Create Job" : "Client List";
+}
 
 <nav id="bread-crumb-bar" class="red darken-3 z-depth-3">
     <div class="nav-wrapper ">
         <div class="col s12">
-            <a href="#!" class="breadcrumb">Home</a>
-            <a href="#!" class="breadcrumb"> Client List</a>
-            <a href="#!" class="breadcrumb"> Create Client</a>
+            <a asp-controller="Home" asp-action="Index" class="breadcrumb">Home</a>
+            <a asp-controller="@backController" asp-action="@backAction" asp-route-id="@Model.EditJobId" class="breadcrumb">@backLabel</a>
+            <span class="breadcrumb">Create Client</span>
         </div>
     </div>
 </nav>
 
-<form asp-action="Create">
+<form asp-action="Create" method="post">
+    <input asp-for="EditJobId" type="hidden" />
+    <input asp-for="ReturnToCreateJob" type="hidden" />
     <div class="row">
         <div class="container">
             <div class="row">
@@ -19,11 +28,12 @@
             <div class="row">
                 <div asp-validation-summary="ModelOnly" class="text-danger"></div>
                 <label asp-for="ClientName" class="control-label"></label>
-                <input asp-for="ClientName" class="form-control" />
+                <input asp-for="ClientName" class="form-control" required />
                 <span asp-validation-for="ClientName" class="text-danger"></span>
             </div>
             <div class="row">
-                <input type="submit" value="Create" class="btn " />
+                <button type="submit" class="btn">Create</button>
+                <a asp-controller="@backController" asp-action="@backAction" asp-route-id="@Model.EditJobId" class="btn-flat">Back to @backLabel</a>
             </div>
         </div>
     </div>

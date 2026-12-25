@@ -16,6 +16,7 @@
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/materialize/1.0.0/css/materialize.min.css" />
         -->
     <link rel="stylesheet" href="/css/material-compiled-sass/materialize.css" />
+    <link rel="stylesheet" href="~/css/site-table.css" asp-append-version="true" />
     <link rel="stylesheet" href="/css/site-breadcrumb.css" />
     <link rel="stylesheet" href="/css/site-toast.css" />
    
@@ -40,9 +41,30 @@
             flex: 1 0 auto;
         }
 
-        #sys-mgmt-dropdown li a {
-            color: #FFF;
+        .action-dropdown {
+            min-width: 11rem;
+            background-color: #fff;
+            border: 1px solid #cfd8dc;
+            border-radius: 4px;
+        }
+
+        .action-dropdown > li > a {
+            color: #263238;
             font-size: 15px;
+            line-height: 1.35;
+            padding: .3rem .85rem;
+        }
+
+        .action-dropdown > li:hover > a,
+        .action-dropdown > li:focus-within > a {
+            background-color: #B71C1C;
+            color: #fff;
+        }
+
+        .action-dropdown > li:focus-visible > a,
+        .action-dropdown > li > a:focus-visible {
+            outline: 2px solid #fff;
+            outline-offset: -4px;
         }
 
         footer {
@@ -55,25 +77,29 @@
             vertical-align: middle;
         }
 
-        li.slim-it-down a {
+        li.slim-it-down > a {
             padding-left: 0px;
             padding-right: 0px;
         }
 
-        li.slim-it-down a i {
+        li.slim-it-down > a > i {
             margin-left: 0px;
             padding-left: 4px;
         }
     </style>
     @if (User.Identity.IsAuthenticated)
     {
-        <ul id="sys-mgmt-dropdown" class="dropdown-content grey darken-3 text-white" style="top:64px">
-            <li><a class="waves-effect waves-light text-white" asp-controller="Jobs" asp-action="Index">Jobs</a></li>
-            <li><a class="waves-effect waves-light text-white" asp-controller="Task" asp-action="List">Tasks</a></li>
-            <li><a class="waves-effect waves-light text-white" asp-controller="Clients" asp-action="ListClients">Clients</a></li>
-            <li><a class="waves-effect waves-light text-white" asp-controller="Site" asp-action="ListSites">Sites</a></li>
-            <li><a class="waves-effect waves-light text-white" asp-controller="Employee" asp-action="List">Employees</a></li>
-            <li><a class="waves-effect waves-light text-white" asp-controller="Jobs" asp-action="Create">Create New Job</a></li>
+        <ul id="sys-mgmt-dropdown" class="dropdown-content action-dropdown" style="top:64px">
+            <li><a class="waves-effect waves-light" asp-controller="Jobs" asp-action="Index">Jobs</a></li>
+            <li><a class="waves-effect waves-light" asp-controller="Task" asp-action="List">Tasks</a></li>
+            <li><a class="waves-effect waves-light" asp-controller="Clients" asp-action="ListClients">Clients</a></li>
+            <li><a class="waves-effect waves-light" asp-controller="Site" asp-action="ListSites">Sites</a></li>
+            <li><a class="waves-effect waves-light" asp-controller="Employee" asp-action="List">Employees</a></li>
+            @if (User.CanManageSystemConfiguration())
+            {
+                <li><a class="waves-effect waves-light" asp-controller="HourlyRates" asp-action="Index">Hourly Rates</a></li>
+            }
+            <li><a class="waves-effect waves-light" asp-controller="Jobs" asp-action="Create">Create New Job</a></li>
         </ul>
 
         <nav class="grey darken-3">
@@ -115,7 +141,7 @@
         <footer class="red darken-4 white-text">
             <div class="footer-copyright">
                 <div class="container">
-                    &copy; 2025 - Pragmatic Software Solutions LLC
+                    &copy; 2027 - Pragmatic Software Solutions LLC
                     <div class="right">@Startup.AppVersion.Value</div>
                 </div>
             </div>

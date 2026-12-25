@@ -39,8 +39,6 @@
         <div class="col s12">
             <table class="table striped hover z-depth-2">
                 <thead>
-
-                <thead>
                     <tr>
                         <th>
                             Name
@@ -58,7 +56,8 @@
                             <td>
                                 @if (User.IsInRole(UserRoleName.Admin))
                                 {
-                                    @Html.ActionLink(item.ClientName, nameof(ClientsController.EditClient), new { item.ClientId })
+                                    var clientLabel = string.IsNullOrWhiteSpace(item.ClientName) ? $"Unnamed client {item.ClientId}" : item.ClientName;
+                                    @Html.ActionLink(clientLabel, nameof(ClientsController.EditClient), new { item.ClientId })
                                 }
                             </td>
                             <td>
@@ -75,7 +74,6 @@
 
 
 </div>
-<link rel="stylesheet" href="/css/site-table.css" />
 
 @section Scripts {
     <script type="text/javascript" src="https://code.jquery.com/jquery-3.6.0.min.js"></script>

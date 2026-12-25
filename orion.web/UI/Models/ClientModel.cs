@@ -7,7 +7,7 @@ namespace Orion.Web.UI.Models
     public class ClientModel
     {
         [DisplayName("Client Name")]
-        [Required(AllowEmptyStrings = false)]
+        [Required(AllowEmptyStrings = false, ErrorMessage = "Enter a client name.")]
         public string ClientName { get; set; }
         [HiddenInput]
         public int ClientId { get; set; }

@@ -1,23 +1,78 @@
-﻿
-
-
-
-table.table.striped thead tr:first-child, table tfoot tr {
-    background: #37474f;
-    color: #FFF;
+:root {
+    --table-header-bg: #34383c;
+    --table-divider: #e2e5e7;
 }
 
+table.table,
+.table-frame {
+    background-color: #fff;
+    border: 1px solid var(--table-divider);
+    box-shadow: 0 2px 6px rgba(38, 50, 56, .10);
+}
 
-td input[type='text'], tfoot tr th, thead tr th, tbody tr td:last-of-type {
+.table-frame > table.table {
+    border: 0;
+    box-shadow: none;
+}
+
+table.table > :is(thead, tfoot) > tr {
+    background-color: var(--table-header-bg);
+    color: #fff;
+    box-shadow: none;
+}
+
+table.table > tbody > tr {
+    background-color: #fff;
+    border-bottom: 1px solid var(--table-divider);
+}
+
+table.table:where(.striped, .table-striped) > tbody > tr:nth-child(odd) {
+    background-color: #f5f6f7;
+}
+
+table.table:where(.hover, .highlight) > tbody > tr:is(:hover, :focus-within) {
+    background-color: #fbece9;
+    border-top: 0;
+    border-bottom: 1px solid var(--table-divider);
+}
+
+table.table > tbody > tr[aria-selected="true"] {
+    background-color: #f7ddda;
+}
+
+table.table > tbody > tr[aria-selected="true"] > :first-child {
+    box-shadow: inset 3px 0 #b71c1c;
+}
+
+table.table > tbody a:any-link:not(:where(.btn, .btn-small, .btn-large, .btn-flat, .btn-floating, .dropdown-content a)) {
+    color: #b71c1c;
+    text-decoration: underline;
+    text-underline-offset: .15em;
+}
+
+table.table > tbody a:is(:hover, :focus-visible):not(:where(.btn, .btn-small, .btn-large, .btn-flat, .btn-floating, .dropdown-content a)) {
+    color: #8b1515;
+    text-decoration-thickness: 2px;
+}
+
+table.table > tbody a:focus-visible:not(:where(.btn, .btn-small, .btn-large, .btn-flat, .btn-floating, .dropdown-content a)) {
+    outline: 2px solid currentColor;
+    outline-offset: 2px;
+}
+
+:where(table.table.striped.hover, table.hourly-rate-grid) td input[type="text"],
+:where(table.table.striped.hover, table.hourly-rate-grid) tfoot tr th,
+:where(table.table.striped.hover, table.hourly-rate-grid) thead tr th,
+:where(table.table.striped.hover, table.hourly-rate-grid) tbody tr td:last-of-type {
     text-align: center;
 }
 
-table tfoot tr th, table thead tr th, table tbody td {
+:where(table.table.striped.hover, table.hourly-rate-grid) :is(tfoot, thead) tr th {
     padding-top: 7px;
     padding-bottom: 7px;
 }
 
-table tbody td {
+:where(table.table.striped.hover, table.hourly-rate-grid) tbody td {
     padding-top: 6px;
     padding-bottom: 6px;
 }

@@ -12,9 +12,19 @@
                         @Html.HiddenFor(model => model.RowId)
                         @Html.HiddenFor(model => model.SelectedTaskId)
                         @Html.HiddenFor(model => model.SelectedJobId)
-                        <ul id="@Html.Raw($"job-task-ops-dropdown-{Model.RowId}")" class="dropdown-content job-task-ops-dropdown hide-if-submitted">
-                            <li><a id="@Html.Raw($"row-{Model.RowId}")" class="action-change-row waves-effect waves-light text-white" row="@Model.RowId" action="edit" href="#!">Change Job/Task<i class="tiny material-icons">create</i></a></li>
-                            <li><a class="action-remove-row waves-effect waves-light text-white" row="@Model.RowId" action="remove" href="#!">Delete Job/Task<i class="tiny material-icons">delete</i></a></li>
+                        <ul id="@Html.Raw($"job-task-ops-dropdown-{Model.RowId}")" class="dropdown-content action-dropdown job-task-ops-dropdown hide-if-submitted">
+                            <li>
+                                <a id="@Html.Raw($"row-{Model.RowId}")" class="action-change-row waves-effect waves-light" row="@Model.RowId" action="edit" href="#!">
+                                    <i class="tiny material-icons" aria-hidden="true">create</i>
+                                    Change Job/Task
+                                </a>
+                            </li>
+                            <li>
+                                <a class="action-remove-row waves-effect waves-light" row="@Model.RowId" action="remove" href="#!">
+                                    <i class="tiny material-icons" aria-hidden="true">delete</i>
+                                    Delete Job/Task
+                                </a>
+                            </li>
                         </ul>
                         <a href="#!" class="option-btn dropdown-trigger btn-floating btn-small waves-effect waves-light red hide-if-submitted" data-target="@Html.Raw($"job-task-ops-dropdown-{Model.RowId}")">
                             <i class="material-icons">mode_edit</i>
